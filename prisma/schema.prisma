@@ -1,0 +1,219 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+}
+
+enum OfferStatus {
+  AVAILABLE
+  SOLD_OUT
+  PAUSED
+  EXPIRED
+}
+
+enum ReservationStatus {
+  PENDING_PAYMENT
+  PAID
+  READY_FOR_PICKUP
+  PICKED_UP
+  CANCELLED
+  EXPIRED
+}
+
+model Role {
+  id   Int    @id @default(autoincrement())
+  name String @unique
+
+  users User[]
+}
+
+model User {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  passwordHash String
+  name         String
+  phone        String?
+  status       UserStatus @default(ACTIVE)
+  roleId       Int
+  role         Role       @relation(fields: [roleId], references: [id])
+  createdAt    DateTime   @default(now()) @db.Timestamptz
+  updatedAt    DateTime   @updatedAt @db.Timestamptz
+
+  business      Business?
+  reservations  Reservation[]
+  favorites     Favorite[]
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+model Business {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  address   String?
+  phone     String?
+  isActive  Boolean  @default(false)
+  isApproved Boolean @default(false)
+  ownerId   String   @unique
+  owner     User     @relation(fields: [ownerId], references: [id])
+  createdAt DateTime @default(now()) @db.Timestamptz
+  updatedAt DateTime @updatedAt @db.Timestamptz
+
+  branches   Branch[]
+  favorites  Favorite[]
+
+  @@map("businesses")
+}
+
+model Branch {
+  id         String   @id @default(uuid())
+  name       String
+  address    String
+  phone      String?
+  latitude   Float?
+  longitude  Float?
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id])
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  updatedAt  DateTime @updatedAt @db.Timestamptz
+
+  foodOffers   FoodOffer[]
+  reservations Reservation[]
+
+  @@map("branches")
+}
+
+model Category {
+  id   Int    @id @default(autoincrement())
+  name String @unique
+
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id         String   @id @default(uuid())
+  name       String
+  description String?
+  categoryId Int
+  category   Category @relation(fields: [categoryId], references: [id])
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  updatedAt  DateTime @updatedAt @db.Timestamptz
+
+  foodOffers FoodOffer[]
+
+  @@map("products")
+}
+
+model FoodOffer {
+  id             String      @id @default(uuid())
+  productId      String
+  product        Product     @relation(fields: [productId], references: [id])
+  branchId       String
+  branch         Branch      @relation(fields: [branchId], references: [id])
+  offerPrice     Decimal     @db.Decimal(10, 2)
+  originalPrice  Decimal     @db.Decimal(10, 2)
+  initialStock   Int
+  availableStock Int
+  description    String?
+  pickupStart    DateTime    @db.Timestamptz
+  pickupEnd      DateTime    @db.Timestamptz
+  expiresAt      DateTime    @db.Timestamptz
+  status         OfferStatus @default(AVAILABLE)
+  createdAt      DateTime    @default(now()) @db.Timestamptz
+  updatedAt      DateTime    @updatedAt @db.Timestamptz
+
+  reservationItems ReservationItem[]
+
+  @@map("food_offers")
+}
+
+model Reservation {
+  id              String            @id @default(uuid())
+  userId          String
+  user            User              @relation(fields: [userId], references: [id])
+  branchId        String
+  branch          Branch            @relation(fields: [branchId], references: [id])
+  status          ReservationStatus @default(PENDING_PAYMENT)
+  totalAmount     Decimal           @db.Decimal(10, 2)
+  pickupCode      String            @unique
+  notes           String?
+  createdAt       DateTime          @default(now()) @db.Timestamptz
+  updatedAt       DateTime          @updatedAt @db.Timestamptz
+
+  items     ReservationItem[]
+  payments  Payment[]
+  pickup    Pickup?
+
+  @@map("reservations")
+}
+
+model ReservationItem {
+  id            String    @id @default(uuid())
+  reservationId String
+  reservation   Reservation @relation(fields: [reservationId], references: [id])
+  foodOfferId   String
+  foodOffer     FoodOffer @relation(fields: [foodOfferId], references: [id])
+  quantity      Int
+  unitPrice     Decimal   @db.Decimal(10, 2)
+  subtotal      Decimal   @db.Decimal(10, 2)
+
+  @@map("reservation_items")
+}
+
+model Payment {
+  id            String   @id @default(uuid())
+  reservationId String
+  reservation   Reservation @relation(fields: [reservationId], references: [id])
+  amount        Decimal  @db.Decimal(10, 2)
+  method        String
+  status        String   @default("PENDING")
+  gatewayRef    String?
+  createdAt     DateTime @default(now()) @db.Timestamptz
+
+  @@map("payments")
+}
+
+model Pickup {
+  id            String   @id @default(uuid())
+  reservationId String   @unique
+  reservation   Reservation @relation(fields: [reservationId], references: [id])
+  pickedUpAt    DateTime @default(now()) @db.Timestamptz
+  verifiedBy    String?
+
+  @@map("pickups")
+}
+
+model Favorite {
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id])
+  createdAt  DateTime @default(now()) @db.Timestamptz
+
+  @@id([userId, businessId])
+  @@map("favorites")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  tokenHash String
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  familyId  String
+  isRevoked Boolean  @default(false)
+  expiresAt DateTime @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@map("refresh_tokens")
+}

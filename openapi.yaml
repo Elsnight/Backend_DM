@@ -1,0 +1,435 @@
+openapi: "3.1.0"
+info:
+  title: RescateFresco API
+  description: Food-rescue marketplace backend API
+  version: "1.0.0"
+
+servers:
+  - url: http://localhost:3000
+    description: Local development
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum: [false]
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: array
+              items: {}
+      required: [success, error]
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+        role:
+          type: string
+
+    AuthResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum: [true]
+        data:
+          type: object
+          properties:
+            user:
+              $ref: "#/components/schemas/User"
+            accessToken:
+              type: string
+            refreshToken:
+              type: string
+          required: [user, accessToken, refreshToken]
+      required: [success, data]
+
+    FoodOffer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        productId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        offerPrice:
+          type: number
+          format: float
+        originalPrice:
+          type: number
+          format: float
+        initialStock:
+          type: integer
+        availableStock:
+          type: integer
+        description:
+          type: string
+        pickupStart:
+          type: string
+          format: date-time
+        pickupEnd:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [AVAILABLE, SOLD_OUT, PAUSED, EXPIRED]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    FoodOfferListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum: [true]
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/FoodOffer"
+        meta:
+          type: object
+          properties:
+            page:
+              type: integer
+            limit:
+              type: integer
+            total:
+              type: integer
+            cache:
+              type: string
+              enum: [HIT, MISS]
+      required: [success, data, meta]
+
+    RegisterInput:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+        name:
+          type: string
+        phone:
+          type: string
+      required: [email, password, name]
+
+    LoginInput:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+      required: [email, password]
+
+    RefreshInput:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+      required: [refreshToken]
+
+    CreateOfferInput:
+      type: object
+      properties:
+        productId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        offerPrice:
+          type: number
+          exclusiveMaximum:
+            $ref: "#/components/schemas/CreateOfferInput/properties/originalPrice"
+        originalPrice:
+          type: number
+        initialStock:
+          type: integer
+          minimum: 1
+        description:
+          type: string
+        pickupStart:
+          type: string
+          format: date-time
+        pickupEnd:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+      required: [productId, branchId, offerPrice, originalPrice, initialStock, pickupStart, pickupEnd, expiresAt]
+
+paths:
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterInput"
+      responses:
+        "201":
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Login with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginInput"
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshInput"
+      responses:
+        "200":
+          description: Token refreshed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid refresh token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout and revoke refresh token
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        "200":
+          description: Logged out successfully
+
+  /api/offers:
+    get:
+      tags: [Offers]
+      summary: List food offers (public, paginated)
+      parameters:
+        - name: categoryId
+          in: query
+          schema:
+            type: integer
+        - name: branchId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [AVAILABLE, SOLD_OUT, PAUSED, EXPIRED]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 50
+      responses:
+        "200":
+          description: List of food offers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FoodOfferListResponse"
+    post:
+      tags: [Offers]
+      summary: Create a food offer (MERCHANT only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOfferInput"
+      responses:
+        "201":
+          description: Offer created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum: [true]
+                  data:
+                    $ref: "#/components/schemas/FoodOffer"
+        "403":
+          description: Role not allowed
+        "422":
+          description: Business rule violation (e.g. offerPrice >= originalPrice)
+
+  /api/offers/{id}:
+    get:
+      tags: [Offers]
+      summary: Get a single food offer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Food offer details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum: [true]
+                  data:
+                    $ref: "#/components/schemas/FoodOffer"
+        "404":
+          description: Not found
+    put:
+      tags: [Offers]
+      summary: Update a food offer (MERCHANT owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Offer updated
+        "403":
+          description: RESOURCE_NOT_OWNED
+        "409":
+          description: Cannot update offer with reservations
+
+  /api/offers/{id}/status:
+    patch:
+      tags: [Offers]
+      summary: Update offer status (MERCHANT owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [AVAILABLE, SOLD_OUT, PAUSED, EXPIRED]
+      responses:
+        "200":
+          description: Status updated
+        "403":
+          description: RESOURCE_NOT_OWNED
